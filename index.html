@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+
+  <head>
+    <meta charset="UTF-8">
+    <title>Untitled</title>
+    
+
+  </head>
+    
+  <body>
+  <!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>切水果 V2.0 (简单版)</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #222; font-family: sans-serif; touch-action: none; }
+        canvas { display: block; width: 100%; height: 100%; }
+        #ui { position: absolute; top: 20px; left: 20px; color: white; font-size: 24px; pointer-events: none; z-index: 10; text-shadow: 2px 2px 0 #000; }
+        #start-screen { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); display: flex; justify-content: center; align-items: center; color: white; flex-direction: column; z-index: 20; }
+        h1 { margin: 0 0 20px 0; font-size: 40px; color: #2ed573; }
+        p { font-size: 18px; color: #ddd; margin-bottom: 30px; }
+        .btn { padding: 15px 50px; background: #3742fa; color: white; border: none; font-size: 24px; border-radius: 50px; cursor: pointer; box-shadow: 0 5px 0 #2f3542; transition: 0.1s; }
+        .btn:active { transform: translateY(4px); box-shadow: none; }
+    </style>
+</head>
+<body>
+
+    <div id="ui">分数: <span id="score">0</span></div>
+    
+    <div id="start-screen">
+        <h1>🗡️ 快乐切切乐</h1>
+        <p>现在水果变慢了，尽情切吧！</p>
+        <button class="btn" onclick="startGame()">开始游戏</button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        let width, height;
+        let score = 0;
+        let gameRunning = false;
+        
+        let fruits = [];
+        let particles = [];
+        let mousePath = [];
+        let isMouseDown = false;
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        class Fruit {
+            constructor() {
+                this.x = Math.random() * (width - 100) + 50;
+                this.y = height + 50;
+                // --- 修改点 1：速度减慢 ---
+                // 原来是 -12 到 -22，现在改成 -8 到 -13，慢了很多
+                this.vy = -(Math.random() * 5 + 8); 
+                this.vx = (Math.random() - 0.5) * 4; // 横向移动也减慢
+                this.radius = 35; // 水果稍微变大一点
+                const colors = ['#ff4757', '#ffa502', '#2ed573', '#eccc68', '#70a1ff'];
+                this.color = colors[Math.floor(Math.random() * colors.length)];
+            }
+
+            update() {
+                // --- 修改点 2：重力减小 ---
+                // 原来是 0.4，现在是 0.15，会有“漂浮感”
+                this.vy += 0.15; 
+                this.x += this.vx;
+                this.y += this.vy;
+            }
+
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 3;
+                ctx.stroke();
+                
+                // 加一个高光，让它看起来更像球
+                ctx.beginPath();
+                ctx.arc(this.x - 10, this.y - 10, 5, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(255,255,255,0.5)';
+                ctx.fill();
+            }
+        }
+
+        class Particle {
+            constructor(x, y, color) {
+                this.x = x;
+                this.y = y;
+                this.color = color;
+                this.size = Math.random() * 8 + 2; // 碎片变大
+                this.vx = (Math.random() - 0.5) * 15; // 爆炸更猛烈
+                this.vy = (Math.random() - 0.5) * 15;
+                this.life = 1.0;
+            }
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.life -= 0.02; // 消失得慢一点
+            }
+            draw() {
+                ctx.globalAlpha = this.life;
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.globalAlpha = 1.0;
+            }
+        }
+
+        function startGame() {
+            document.getElementById('start-screen').style.display = 'none';
+            score = 0;
+            fruits = [];
+            particles = [];
+            document.getElementById('score').innerText = score;
+            gameRunning = true;
+            loop();
+            spawnFruit();
+        }
+
+        function spawnFruit() {
+            if (!gameRunning) return;
+            fruits.push(new Fruit());
+            // 慢慢变难：最快也就是 800毫秒出一个，不再疯狂加速
+            let delay = 1200 - Math.min(score * 20, 400); 
+            setTimeout(spawnFruit, delay);
+        }
+
+        function loop() {
+            if (!gameRunning) return;
+            requestAnimationFrame(loop);
+
+            ctx.fillStyle = '#222';
+            ctx.fillRect(0, 0, width, height);
+
+            // 绘制刀光
+            if (mousePath.length > 1) {
+                ctx.beginPath();
+                ctx.moveTo(mousePath[0].x, mousePath[0].y);
+                for (let i = 1; i < mousePath.length; i++) {
+                    ctx.lineTo(mousePath[i].x, mousePath[i].y);
+                }
+                ctx.strokeStyle = '#00d2d3'; // 换个更酷的青色刀光
+                ctx.lineWidth = 8; // 刀光变宽
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.stroke();
+            }
+            if (mousePath.length > 0) mousePath.shift();
+
+            // 更新水果
+            for (let i = fruits.length - 1; i >= 0; i--) {
+                let f = fruits[i];
+                f.update();
+                f.draw();
+
+                if (f.y > height + 100) {
+                    fruits.splice(i, 1);
+                    continue; 
+                }
+
+                // --- 修改点 3：判定优化 ---
+                for (let j = 0; j < mousePath.length; j++) {
+                    let dx = mousePath[j].x - f.x;
+                    let dy = mousePath[j].y - f.y;
+                    let distance = Math.sqrt(dx*dx + dy*dy);
+
+                    // 核心作弊：f.radius + 30
+                    // 你的刀只要划到水果周围 30像素 的空气，也算切中！
+                    if (distance < f.radius + 30) {
+                        score++;
+                        document.getElementById('score').innerText = score;
+                        for(let k=0; k<15; k++) particles.push(new Particle(f.x, f.y, f.color));
+                        fruits.splice(i, 1);
+                        break;
+                    }
+                }
+            }
+
+            // 更新特效
+            for (let i = particles.length - 1; i >= 0; i--) {
+                let p = particles[i];
+                p.update();
+                p.draw();
+                if (p.life <= 0) particles.splice(i, 1);
+            }
+        }
+
+        // --- 交互逻辑优化 ---
+        function addPath(x, y) {
+            mousePath.push({x, y});
+            // 增加刀光长度，从 8 改到 20，更容易碰到水果
+            if (mousePath.length > 20) mousePath.shift(); 
+        }
+
+        canvas.addEventListener('mousedown', () => isMouseDown = true);
+        canvas.addEventListener('mouseup', () => { isMouseDown = false; mousePath = []; });
+        canvas.addEventListener('mousemove', (e) => {
+            if (isMouseDown) addPath(e.clientX, e.clientY);
+        });
+
+        canvas.addEventListener('touchstart', (e) => { e.preventDefault(); isMouseDown = true; }, {passive: false});
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            if (isMouseDown) {
+                let touch = e.touches[0];
+                addPath(touch.clientX, touch.clientY);
+            }
+        }, {passive: false});
+        canvas.addEventListener('touchend', () => { isMouseDown = false; mousePath = []; });
+
+    </script>
+</body>
+</html>
+    
+  </body>
+  
+</html>
